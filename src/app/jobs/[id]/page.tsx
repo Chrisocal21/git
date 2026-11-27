@@ -3,7 +3,9 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import { Fldr, FlightSegment, HotelInfo, VenueInfo, RentalCarInfo, JobInfo, JobTracker, Person, Photo, Product, ChecklistItem, JobStatus, SavedPlace } from '@/types/fldr'
+import { Fldr, FlightSegment, HotelInfo, VenueInfo, RentalCarInfo, JobInfo, JobTracker, Person, Photo, Product, ChecklistItem, JobStatus, SavedPlace, RideBooking } from '@/types/fldr'
+import RidesCard, { type RidePlace } from '@/components/job/RidesCard'
+import { rideName } from '@/lib/rides'
 import {
   AlertIcon,
   ArchiveIcon,
@@ -83,6 +85,8 @@ const SECTION_OF_CARD: Record<string, string> = {
   flight: 'travel',
   hotel: 'travel',
   rentalCar: 'travel',
+  rides: 'travel',
+  places: 'travel',
   people: 'team',
   notes: 'more',
   links: 'more',
@@ -115,6 +119,7 @@ export default function FldrDetailPage() {
     hotel: false,
     venue: false,
     rentalCar: false,
+    rides: false,
     map: false, // Closed by default
     weather: false,
     itinerary: false,
@@ -1472,6 +1477,46 @@ export default function FldrDetailPage() {
     debouncedSave({ rental_car_info: updated })
   }
 
+  // Uber / Lyft rides. Each change reads the job through the ref, so two made back to back both land.
+  const changeRides = (change: (rides: RideBooking[]) => RideBooking[]) => {
+    const current = fldrRef.current
+    if (!current) return
+    const rides = change(current.rides || [])
+    const next = { ...current, rides }
+    fldrRef.current = next
+    setFldr(next)
+    debouncedSave({ rides })
+  }
+
+  const addRide = () => {
+    changeRides(rides => [
+      ...rides,
+      { id: crypto.randomUUID(), service: null, pickup_time: null, pickup_location: null, dropoff_location: null, riders: null, notes: null },
+    ])
+    setExpandedCards(prev => ({ ...prev, rides: true, flight: false, hotel: false, rentalCar: false, places: false }))
+  }
+
+  const patchRide = (id: string, patch: Partial<RideBooking>) => {
+    changeRides(rides => rides.map(ride => (ride.id === id ? { ...ride, ...patch } : ride)))
+  }
+
+  const removeRide = async (id: string) => {
+    const ride = fldrRef.current?.rides?.find(r => r.id === id)
+    if (!ride) return
+    // Anything filled in gets asked about first
+    if (ride.pickup_time || ride.pickup_location || ride.dropoff_location || ride.notes) {
+      const confirmed = await askConfirm({
+        title: 'Remove this ride?',
+        body: 'Its pickup time, places and notes will be deleted.',
+        confirmLabel: 'Remove',
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
+    changeRides(rides => rides.filter(r => r.id !== id))
+    flushPending()
+  }
+
   // Auto-detect job status based on confirmed info
   const autoDetectJobStatus = (fldrData: Partial<Fldr>): JobStatus | null => {
     // Only auto-detect if user is attending
@@ -2140,6 +2185,21 @@ export default function FldrDetailPage() {
       }
     }
 
+    // Add Uber / Lyft pickups
+    for (const ride of fldr.rides || []) {
+      if (!ride.pickup_time) continue
+      events.push({
+        dateTime: parseDateTime(ride.pickup_time),
+        type: 'ride',
+        title: `${rideName(ride)} Pickup`,
+        details: [
+          ride.pickup_location ? `From: ${ride.pickup_location}` : '',
+          ride.dropoff_location ? `To: ${ride.dropoff_location}` : '',
+          ride.riders?.length ? `Riders: ${ride.riders.join(', ')}` : '',
+        ].filter(d => d)
+      })
+    }
+
     // Add job event times
     if (fldr.job_info) {
       // Show up time (always single event if provided)
@@ -2696,6 +2756,7 @@ export default function FldrDetailPage() {
         job_info: fldr.job_info ? copy(fldr.job_info) : null,
         checklist: fldr.checklist ? copy(fldr.checklist).map((item: ChecklistItem) => ({ ...item, completed: false })) : null,
         products: fldr.products ? copy(fldr.products) : null,
+        rides: fldr.rides ? copy(fldr.rides) : null,
       }
       const filled = await fetch(`/api/fldrs/${createdFldr.id}`, {
         method: 'PATCH',
@@ -2977,6 +3038,20 @@ export default function FldrDetailPage() {
   const departureAirport = flightHome?.departure_address
     ? { code: flightHome.departure_code, address: flightHome.departure_address, time: flightHome.departure_time }
     : null
+
+  // Where a ride is likely to start or end: the hotel, the venue and each airport on the flights
+  const ridePlaces: RidePlace[] = []
+  if (fldr.hotel_info?.address) ridePlaces.push({ label: 'Hotel', address: fldr.hotel_info.address })
+  if (fldr.venue_info?.address) ridePlaces.push({ label: 'Venue', address: fldr.venue_info.address })
+  for (const flight of flights) {
+    for (const [code, address] of [
+      [flight.departure_code, flight.departure_address],
+      [flight.arrival_code, flight.arrival_address],
+    ]) {
+      if (!address || ridePlaces.some(place => place.address === address)) continue
+      ridePlaces.push({ label: code ? `${code} Airport` : 'Airport', address })
+    }
+  }
 
   const menuItem =
     'flex min-h-[2.75rem] w-full items-center gap-3 px-4 text-left text-[15px] text-white/85 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50'
@@ -3812,17 +3887,32 @@ export default function FldrDetailPage() {
               onDone={flushPending}
             />
           )}
+          {!!fldr.rides?.length && (
+            <RidesCard
+              rides={fldr.rides}
+              staffNames={staffNames}
+              places={ridePlaces}
+              defaultDay={trip.out}
+              open={expandedCards.rides}
+              onToggle={() => toggleCard('rides')}
+              onPatch={patchRide}
+              onAddRide={addRide}
+              onRemoveRide={removeRide}
+              onDone={flushPending}
+            />
+          )}
           <SavedPlacesCard
             places={fldr.job_info?.saved_places || []}
             open={expandedCards.places}
             onToggle={() => toggleCard('places')}
             onChange={savePlaces}
           />
-          {(fldr.flight_info === null || fldr.hotel_info === null || fldr.rental_car_info === null) && (
+          {(fldr.flight_info === null || fldr.hotel_info === null || fldr.rental_car_info === null || !fldr.rides?.length) && (
             <div className="flex flex-wrap gap-2">
               {fldr.flight_info === null && <AddSectionButton label="Flights" onClick={() => enableModule('flight_info')} />}
               {fldr.hotel_info === null && <AddSectionButton label="Hotel" onClick={() => enableModule('hotel_info')} />}
               {fldr.rental_car_info === null && <AddSectionButton label="Rental Car" onClick={() => enableModule('rental_car_info')} />}
+              {!fldr.rides?.length && <AddSectionButton label="Uber / Lyft" onClick={addRide} />}
             </div>
           )}
         </section>

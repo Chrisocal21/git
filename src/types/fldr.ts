@@ -56,6 +56,17 @@ export interface RentalCarInfo {
   notes: string | null
 }
 
+/** One Uber or Lyft: when the pickup is, where from and where to */
+export interface RideBooking {
+  id: string
+  service: 'uber' | 'lyft' | null
+  pickup_time: string | null
+  pickup_location: string | null
+  dropoff_location: string | null
+  riders: string[] | null
+  notes: string | null
+}
+
 export interface JobInfo {
   job_title: string | null
   client_name: string | null
@@ -216,6 +227,9 @@ export interface Fldr {
   people: Person[] | null
   photos: Photo[] | null
   products: Product[] | null
+
+  // Uber / Lyft rides (missing on jobs saved before they existed)
+  rides?: RideBooking[] | null
 
   // Logistics list (missing on jobs saved before it existed)
   tracker?: JobTracker | null

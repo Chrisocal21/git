@@ -1,6 +1,7 @@
 import type { Fldr, JobTracker, TrackerStep, TrackerStepKey } from '@/types/fldr'
 import { dayKey, fmtClock, fmtDay, fmtDayRange, fmtTime, fmtTimeSpan, parseLocal } from '@/lib/jobFormat'
 import { todayKey } from '@/lib/jigsFormat'
+import { rideName } from '@/lib/rides'
 
 // ── The logistics list ──────────────────────────────────────────────────────
 
@@ -196,6 +197,19 @@ export function buildTimeline(fldr: Fldr, now: Date = new Date()): TimelineItem[
   }
   if (car?.dropoff_time) {
     drafts.push({ id: 'car-dropoff', kind: 'car', title: 'Rental Car Dropoff', detail: join([fmtTime(car.dropoff_time), car.company]), start: car.dropoff_time })
+  }
+
+  for (const ride of fldr.rides || []) {
+    if (!ride.pickup_time) continue
+    // The first part of an address is enough to tell where it's headed
+    const to = ride.dropoff_location?.split(',')[0]
+    drafts.push({
+      id: `ride-${ride.id}`,
+      kind: 'car',
+      title: `${rideName(ride)} Pickup`,
+      detail: join([fmtTime(ride.pickup_time), to && `to ${to}`, ride.riders?.join(', ')]),
+      start: ride.pickup_time,
+    })
   }
 
   if (fldr.fldr_type === 'time_off') {
