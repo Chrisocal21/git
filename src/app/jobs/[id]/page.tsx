@@ -65,7 +65,7 @@ import {
   syncQueuedChanges
 } from '@/lib/offlineStorage'
 import { logStorageInfo } from '@/lib/storageHealth'
-import { addOrUpdateProfile } from '@/lib/auth'
+import { addOrUpdateProfile, getTeamProfiles } from '@/lib/auth'
 import { useJobJigs } from '@/components/jigs/useJobJigs'
 
 
@@ -1525,10 +1525,10 @@ export default function FldrDetailPage() {
 
   // Adds what Navan has to the job. Worked out again against the job as it is right now,
   // so anything typed since the search is kept.
-  const addNavanTrip = (trip: NavanTrip, staff: string[]) => {
+  const addNavanTrip = (trip: NavanTrip, known: string[]) => {
     const current = fldrRef.current
     if (!current) return
-    const { updates } = planNavanImport(current, trip, staff, AIRPORTS, () => crypto.randomUUID())
+    const { updates } = planNavanImport(current, trip, known, AIRPORTS, () => crypto.randomUUID())
     if (Object.keys(updates).length === 0) return
     const autoStatus = autoDetectJobStatus({ ...current, ...updates })
     const changes: Partial<Fldr> = autoStatus ? { ...updates, job_status: autoStatus } : updates
@@ -3024,6 +3024,8 @@ export default function FldrDetailPage() {
     new Set([...(fldr.people || []).map(p => p.name), ...(fldr.job_info?.team_members || [])].map(n => n?.trim()).filter(Boolean))
   ) as string[]
 
+  const peopleNames = () => [...staffNames, ...getTeamProfiles().map(profile => profile.name)]
+
   // Where the save stands, for the button in the header
   const saveState: 'saving' | 'unsaved' | 'waiting' | 'saved' =
     saving || autoSaving ? 'saving' : unsavedChanges ? 'unsaved' : hasUnsynced ? 'waiting' : 'saved'
@@ -3861,8 +3863,9 @@ export default function FldrDetailPage() {
               start={fldr.date_start}
               end={fldr.date_end}
               visible={shownSection === 'travel'}
-              plan={trip => planNavanImport(fldr, trip, staffNames, AIRPORTS, () => 'preview')}
-              onAdd={trip => addNavanTrip(trip, staffNames)}
+              // Travelers are matched to the job's staff and every team profile; none are created
+              plan={trip => planNavanImport(fldr, trip, peopleNames(), AIRPORTS, () => 'preview')}
+              onAdd={trip => addNavanTrip(trip, peopleNames())}
             />
           )}
           {fldr.flight_info !== null && (

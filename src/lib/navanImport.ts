@@ -4,6 +4,7 @@
 import type { Fldr, FlightSegment, HotelInfo } from '@/types/fldr'
 import type { NavanFlight, NavanHotel, NavanTrip } from '@/lib/navanTypes'
 import { dayKey, fmtDateTime, parseLocal } from '@/lib/jobFormat'
+import { travelerNames } from '@/lib/travelerNames'
 
 export interface Airport {
   code: string
@@ -24,16 +25,6 @@ const clean = (value: string | null | undefined) => (value || '').trim().toLower
 
 /** "AA 0610" and "aa610" are the same flight */
 const flightKey = (value: string | null | undefined) => (value || '').replace(/\D/g, '').replace(/^0+/, '')
-
-/** The name as the job already writes it: "Sam" on staff covers "Sam Rivera" in Navan */
-export function staffName(navanName: string, staff: string[]): string {
-  const full = clean(navanName)
-  const exact = staff.find(name => clean(name) === full)
-  if (exact) return exact
-  const first = full.split(' ')[0]
-  const byFirst = staff.filter(name => clean(name) === first)
-  return byFirst.length === 1 ? byFirst[0] : navanName
-}
 
 type Ticket = { name: string; confirmation: string }
 
@@ -82,7 +73,8 @@ function segmentType(all: FlightSegment[], index: number): FlightSegment['segmen
 export function planNavanImport(
   fldr: Pick<Fldr, 'flight_info' | 'hotel_info'>,
   trip: NavanTrip,
-  staff: string[],
+  /** Every name Burrow has for people: staff on the job and team profiles */
+  known: string[],
   airports: Airport[],
   newId: () => string
 ): NavanPlan {
@@ -95,9 +87,17 @@ export function planNavanImport(
   const segments = existing.filter(segment => !isBlank(segment)).map(segment => ({ ...segment }))
   const added = new Set<string>()
   let flightsChanged = false
+  const names = travelerNames(
+    trip.flights.flatMap(f => f.travelers.map(t => t.name)),
+    known
+  )
+  const unmatched = Array.from(names).filter(([navanName, used]) => navanName === used && !known.some(name => clean(name) === clean(navanName)))
+  for (const [navanName] of unmatched) {
+    warnings.push(`No profile matched ${navanName}, so the full name is used.`)
+  }
 
   for (const flight of trip.flights) {
-    const tickets: Ticket[] = flight.travelers.map(t => ({ name: staffName(t.name, staff), confirmation: t.confirmation }))
+    const tickets: Ticket[] = flight.travelers.map(t => ({ name: names.get(t.name) || t.name, confirmation: t.confirmation }))
     const from = airports.find(a => a.code === flight.departure_code)
     const to = airports.find(a => a.code === flight.arrival_code)
     const incoming = {
@@ -138,7 +138,19 @@ export function planNavanImport(
       }
     }
 
-    const onIt = match.travelers || []
+    // Someone already on the flight under their full Navan name goes back to their profile name
+    const renamed: string[] = []
+    let onIt = match.travelers || []
+    for (const traveler of flight.travelers) {
+      const used = names.get(traveler.name) || traveler.name
+      if (clean(used) === clean(traveler.name) || !onIt.some(name => clean(name) === clean(traveler.name))) continue
+      onIt = onIt
+        .map(name => (clean(name) === clean(traveler.name) ? used : name))
+        .filter((name, i, all) => all.findIndex(other => clean(other) === clean(name)) === i)
+      match.travelers = onIt
+      if (match.confirmation) match.confirmation = match.confirmation.split(`${traveler.name} `).join(`${used} `)
+      renamed.push(`${traveler.name} to ${used}`)
+    }
     const joining = tickets.filter(t => !onIt.some(name => clean(name) === clean(t.name)))
     if (joining.length > 0) match.travelers = [...onIt, ...joining.map(t => t.name)]
 
@@ -157,6 +169,21 @@ export function planNavanImport(
       }
     }
 
+    let labeled = false
+    const parts = (match.confirmation || '').split(' · ')
+    if (parts.length > 1) {
+      const next = parts
+        .map(part => {
+          const ticket = tickets.find(t => t.confirmation === part.trim())
+          return ticket ? `${ticket.name} ${ticket.confirmation}` : part
+        })
+        .join(' · ')
+      if (next !== match.confirmation) {
+        match.confirmation = next
+        labeled = true
+      }
+    }
+
     for (const [label, mine, theirs] of [
       ['departs', match.departure_time, flight.departure_time],
       ['arrives', match.arrival_time, flight.arrival_time],
@@ -166,6 +193,17 @@ export function planNavanImport(
       }
     }
 
+    // Only worth its own line when nothing else about the flight is changing
+    if (labeled) {
+      flightsChanged = true
+      if (filled.length === 0 && joining.length === 0 && renamed.length === 0) {
+        changes.push(`Put names beside the confirmation numbers on flight ${route(flight)}`)
+      }
+    }
+    if (renamed.length > 0) {
+      flightsChanged = true
+      changes.push(`Change ${renamed.join(', ')} on flight ${route(flight)}`)
+    }
     if (filled.length > 0 || joining.length > 0) {
       flightsChanged = true
       changes.push(

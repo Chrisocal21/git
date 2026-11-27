@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from 'react'
 import { FlightSegment } from '@/types/fldr'
+import { sameAreaAirport, sharedArea } from '@/lib/airportAreas'
 
 // Per-traveler connection graph: orders segments by departure time and checks
-// that each flight starts where the previous one landed.
+// that each flight starts where the previous one landed, or at another airport in that area.
 
 const UNASSIGNED = 'Unassigned'
 
@@ -16,7 +17,12 @@ interface Link {
   issue: Issue | null
   layoverMin: number | null
   note: string | null
+  /** Leaves from a different airport in the same area, so there's a leg by ground */
+  byGround: boolean
 }
+
+/** Less than this between landing and leaving from the airport across town is cutting it close */
+const GROUND_TIGHT_MIN = 3 * 60
 
 const code = (c: string | null | undefined) => (c || '').trim().toUpperCase()
 const ms = (t: string | null | undefined) => {
@@ -61,7 +67,7 @@ function orderSegments(segments: FlightSegment[]): FlightSegment[] {
     // Start of a chain: prefer a segment whose origin nothing else lands at.
     // In a closed round trip every origin is also a destination, so fall back
     // to an "outbound" segment, then the earliest one.
-    const landsAt = (c: string) => remaining.some(r => code(r.arrival_code) === c)
+    const landsAt = (c: string) => remaining.some(r => !!code(r.arrival_code) && sameAreaAirport(code(r.arrival_code), c))
     const starts = remaining.filter(s => !code(s.departure_code) || !landsAt(code(s.departure_code)))
     const start =
       starts[0] ||
@@ -73,7 +79,10 @@ function orderSegments(segments: FlightSegment[]): FlightSegment[] {
       remaining.splice(remaining.indexOf(cur), 1)
       result.push(cur)
       const at = code(cur.arrival_code)
-      cur = at ? remaining.find(s => code(s.departure_code) === at) : undefined
+      // The same airport first; failing that, another one in the area
+      cur = at
+        ? remaining.find(s => code(s.departure_code) === at) || remaining.find(s => !!sharedArea(at, code(s.departure_code)))
+        : undefined
     }
   }
   return result
@@ -94,9 +103,18 @@ function analyze(segments: FlightSegment[]) {
 
     let issue: Issue | null = null
     let note: string | null = null
+    const area = arr && dep && arr !== dep ? sharedArea(arr, dep) : null
     if (!arr || !dep) {
       issue = 'missing'
       note = 'Missing airport code'
+    } else if (area && layoverMin !== null && layoverMin < 0) {
+      issue = 'overlap'
+      note = 'Next flight departs before this one lands'
+    } else if (area && layoverMin !== null && layoverMin < GROUND_TIGHT_MIN) {
+      issue = 'tight'
+      note = `Not much time to get from ${arr} to ${dep}`
+    } else if (area) {
+      note = `Different airport, same ${area.endsWith('area') ? 'area' : 'region'}`
     } else if (arr !== dep) {
       issue = 'gap'
       note = `Lands ${arr}, next flight leaves ${dep}`
@@ -112,7 +130,7 @@ function analyze(segments: FlightSegment[]) {
       issue = 'long'
       note = 'Long layover'
     }
-    links.push({ from, to, issue, layoverMin, note })
+    links.push({ from, to, issue, layoverMin, note, byGround: !!area })
   }
   return { sorted, links }
 }
@@ -152,7 +170,16 @@ export default function FlightConnections({ segments }: { segments: FlightSegmen
   // Trip-level checks: does the itinerary end where it started?
   const first = code(sorted[0]?.departure_code)
   const last = code(sorted[sorted.length - 1]?.arrival_code)
-  const openEnded = sorted.length > 0 && first && last && first !== last
+  // Home through another airport in the area counts as home
+  const openEnded = sorted.length > 0 && first && last && !sameAreaAirport(first, last)
+  // Legs that are fine but worth knowing about: someone needs a ride, or the car is at the other airport
+  const homeElsewhere = sorted.length > 1 && first && last && first !== last && !openEnded
+  const groundNotes = [
+    ...links
+      .filter(l => l.byGround && !l.issue)
+      .map(l => `Land at ${code(l.from.arrival_code)}, fly out of ${code(l.to.departure_code)}. Plan the ride between them.`),
+    ...(homeElsewhere ? [`Leave from ${first}, come home to ${last}.`] : []),
+  ]
   const issues = links.filter(l => l.issue && l.issue !== 'long').length + (openEnded ? 1 : 0)
   const missingTimes = sorted.some(s => !ms(s.departure_time) || !ms(s.arrival_time))
 
@@ -212,19 +239,19 @@ export default function FlightConnections({ segments }: { segments: FlightSegmen
                 const arr = code(seg.arrival_code) || '???'
                 // The departure node is only drawn for the first segment; later ones
                 // reuse the arrival node of the previous flight unless there's a gap.
-                const showDepNode = i === 0 || (prevLink && prevLink.issue === 'gap')
+                const showDepNode = i === 0 || (prevLink && (prevLink.issue === 'gap' || prevLink.byGround))
                 return (
                   <div key={seg.id} className="flex items-start">
                     {showDepNode && (
                       <>
-                        {i > 0 && (
+                        {i > 0 && prevLink?.issue === 'gap' && (
                           <div className="flex flex-col items-center px-1 pt-5">
                             <svg className="h-3.5 w-3.5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-label="not connected">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
                             </svg>
                           </div>
                         )}
-                        <Node label={dep} bad={i > 0} />
+                        <Node label={dep} bad={prevLink?.issue === 'gap'} />
                       </>
                     )}
                     <Edge seg={seg} />
@@ -241,7 +268,7 @@ export default function FlightConnections({ segments }: { segments: FlightSegmen
       )}
 
       {/* Anything to check is listed whether or not the route is showing */}
-      {(links.some(l => l.issue) || openEnded || missingTimes || (showRoute && active === UNASSIGNED)) && (
+      {(links.some(l => l.issue) || openEnded || missingTimes || groundNotes.length > 0 || (showRoute && active === UNASSIGNED)) && (
         <ul className="space-y-1.5 px-3 pb-3">
           {links.filter(l => l.issue).map((l, i) => (
             <li key={i} className={`rounded-lg border px-3 py-2 text-sm ${issueStyle[l.issue!]}`}>
@@ -254,6 +281,11 @@ export default function FlightConnections({ segments }: { segments: FlightSegmen
               The trip starts at {first} and ends at {last}. There&apos;s no flight back to {first} yet.
             </li>
           )}
+          {groundNotes.map(note => (
+            <li key={note} className="rounded-lg border border-line px-3 py-2 text-sm text-white/60">
+              {note}
+            </li>
+          ))}
           {missingTimes && (
             <li className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-300">
               Some flights are missing times, so the order and layovers are a best guess.
@@ -311,6 +343,8 @@ function LayoverBadge({ link }: { link: Link }) {
       <div className={`mt-1 text-center text-xs leading-tight ${color}`}>
         {link.issue === 'gap'
           ? 'not connected'
+          : link.byGround
+          ? 'by ground'
           : link.layoverMin !== null && link.layoverMin >= 0
           ? fmtDur(link.layoverMin)
           : '—'}
