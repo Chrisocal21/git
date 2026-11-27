@@ -176,7 +176,7 @@ export function NavanTripNameRow({ value, onChange, onDone }: { value: string; o
             autoComplete="off"
             autoFocus
           />
-          <p className="mt-1.5 text-[13px] leading-relaxed text-white/40">Use this same Trip Name when you book in Navan.</p>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-white/40">Use this same Trip Name when you book in Navan. Burrow finds the bookings by it.</p>
         </div>
       )}
     </div>

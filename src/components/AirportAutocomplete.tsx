@@ -10,7 +10,7 @@ interface Airport {
 }
 
 // Comprehensive US Airport Database
-const AIRPORTS: Airport[] = [
+export const AIRPORTS: Airport[] = [
   // Major Hubs
   { code: 'ATL', name: 'Hartsfield-Jackson Atlanta International', city: 'Atlanta', address: '6000 N Terminal Pkwy, Atlanta, GA 30320' },
   { code: 'ORD', name: "O'Hare International", city: 'Chicago', address: "10000 W O'Hare Ave, Chicago, IL 60666" },

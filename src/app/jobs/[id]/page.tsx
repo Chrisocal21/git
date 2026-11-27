@@ -8,6 +8,10 @@ import RidesCard, { type RidePlace } from '@/components/job/RidesCard'
 import { rideName } from '@/lib/rides'
 import { emptyJobInfo } from '@/lib/emptyJobInfo'
 import { copyFormatted, slackItinerary } from '@/lib/slackItinerary'
+import NavanCard from '@/components/job/NavanCard'
+import { AIRPORTS } from '@/components/AirportAutocomplete'
+import { planNavanImport } from '@/lib/navanImport'
+import type { NavanTrip } from '@/lib/navanTypes'
 import {
   AlertIcon,
   ArchiveIcon,
@@ -1517,6 +1521,22 @@ export default function FldrDetailPage() {
     }
     changeRides(rides => rides.filter(r => r.id !== id))
     flushPending()
+  }
+
+  // Adds what Navan has to the job. Worked out again against the job as it is right now,
+  // so anything typed since the search is kept.
+  const addNavanTrip = (trip: NavanTrip, staff: string[]) => {
+    const current = fldrRef.current
+    if (!current) return
+    const { updates } = planNavanImport(current, trip, staff, AIRPORTS, () => crypto.randomUUID())
+    if (Object.keys(updates).length === 0) return
+    const autoStatus = autoDetectJobStatus({ ...current, ...updates })
+    const changes: Partial<Fldr> = autoStatus ? { ...updates, job_status: autoStatus } : updates
+    const next = { ...current, ...changes }
+    fldrRef.current = next
+    setFldr(next)
+    saveFldr(changes)
+    toast('Added from Navan.')
   }
 
   // Auto-detect job status based on confirmed info
@@ -3831,6 +3851,18 @@ export default function FldrDetailPage() {
               value={fldr.job_info?.navan_trip_name || ''}
               onChange={value => updateJobInfo('navan_trip_name', value || null)}
               onDone={flushPending}
+            />
+          )}
+          {isJob && !!fldr.job_info?.navan_trip_name?.trim() && (
+            <NavanCard
+              // A different job gets its own search
+              key={fldr.id}
+              name={fldr.job_info.navan_trip_name}
+              start={fldr.date_start}
+              end={fldr.date_end}
+              visible={shownSection === 'travel'}
+              plan={trip => planNavanImport(fldr, trip, staffNames, AIRPORTS, () => 'preview')}
+              onAdd={trip => addNavanTrip(trip, staffNames)}
             />
           )}
           {fldr.flight_info !== null && (

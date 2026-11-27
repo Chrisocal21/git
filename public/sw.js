@@ -40,6 +40,11 @@ self.addEventListener('fetch', (event) => {
     return
   }
   
+  // Navan travel details are always asked for fresh, and never kept on the device
+  if (url.pathname === '/api/navan') {
+    return
+  }
+
   // Only cache GET requests (POST/PUT/DELETE can't be cached)
   if (event.request.method !== 'GET') {
     return
