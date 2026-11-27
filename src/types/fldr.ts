@@ -105,6 +105,7 @@ export interface JobInfo {
   asana_link?: string | null
   asana_fee_links?: ReferenceLink[]
   event_builder_qr?: string | null // PNG data URL of the Event Builder QR code, shrunk before it's saved
+  navan_trip_name?: string | null   // The Trip Name used when booking in Navan, so bookings can be matched to the job
   saved_places?: SavedPlace[]       // Stops saved for the trip (a Target, a gas station) for quick copy and directions
 }
 
@@ -260,4 +261,5 @@ export type NewFldr = Pick<Fldr, 'title' | 'date_start'> & {
   fldr_type?: 'job' | 'time_off'
   people?: Fldr['people']
   notes?: string
+  navan_trip_name?: string | null
 }

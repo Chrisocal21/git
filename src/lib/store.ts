@@ -1,5 +1,6 @@
 import { Fldr, NewFldr } from '@/types/fldr'
 import { mergeFldrUpdates } from '@/lib/fldrMerge'
+import { emptyJobInfo } from '@/lib/emptyJobInfo'
 
 // Temporary in-memory store (will be replaced with D1)
 let fldrs: Fldr[] = []
@@ -44,7 +45,7 @@ export const fldrStore = {
       hotel_info: null,
       venue_info: null,
       rental_car_info: null,
-      job_info: null,
+      job_info: newFldr.navan_trip_name ? { ...emptyJobInfo(), navan_trip_name: newFldr.navan_trip_name } : null,
       checklist: null,
       people: newFldr.people || null,
       photos: null,

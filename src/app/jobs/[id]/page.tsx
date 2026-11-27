@@ -6,6 +6,8 @@ import dynamic from 'next/dynamic'
 import { Fldr, FlightSegment, HotelInfo, VenueInfo, RentalCarInfo, JobInfo, JobTracker, Person, Photo, Product, ChecklistItem, JobStatus, SavedPlace, RideBooking } from '@/types/fldr'
 import RidesCard, { type RidePlace } from '@/components/job/RidesCard'
 import { rideName } from '@/lib/rides'
+import { emptyJobInfo } from '@/lib/emptyJobInfo'
+import { copyFormatted, slackItinerary } from '@/lib/slackItinerary'
 import {
   AlertIcon,
   ArchiveIcon,
@@ -38,7 +40,7 @@ import GlanceCard from '@/components/job/GlanceCard'
 import type { DriveTime } from '@/components/job/GlanceCard'
 import { ClientEventCard, VenueTimeCard } from '@/components/job/EventCards'
 import LogisticsCard from '@/components/job/LogisticsCard'
-import { TravelDatesRow, FlightsCard, HotelCard, RentalCarCard } from '@/components/job/TravelCards'
+import { TravelDatesRow, NavanTripNameRow, FlightsCard, HotelCard, RentalCarCard } from '@/components/job/TravelCards'
 import StaffCard from '@/components/job/StaffCard'
 import SavedPlacesCard from '@/components/job/SavedPlacesCard'
 import LinksCard from '@/components/job/LinksCard'
@@ -46,7 +48,7 @@ import ProductsCard from '@/components/job/ProductsCard'
 import ChecklistCard from '@/components/job/ChecklistCard'
 import { mergeFldrUpdates } from '@/lib/fldrMerge'
 import { readStep, flightSpan } from '@/lib/jobTracker'
-import { MAP_APPS, dayKey, plainText } from '@/lib/jobFormat'
+import { MAP_APPS, dayKey, fmtDayRange, plainText } from '@/lib/jobFormat'
 import { NO_SUGGESTIONS, buildJobSuggestions, readCachedJobs } from '@/lib/jobSuggestions'
 import type { JobSuggestions } from '@/lib/jobSuggestions'
 import { todayKey } from '@/lib/jigsFormat'
@@ -1942,35 +1944,6 @@ export default function FldrDetailPage() {
 
 
 
-  // What a job's info starts from the first time one of its fields is filled in
-  const emptyJobInfo = (): JobInfo => ({
-    job_title: null,
-    client_name: null,
-    distributor_name: null,
-    item: null,
-    quantity: null,
-    job_type: null,
-    client_contact_name: null,
-    client_contact_phone: null,
-    client_contact_email: null,
-    event_details: null,
-    reference_links: [],
-    team_members: [],
-    pre_engrave_details: null,
-    show_up_time: null,
-    job_start_time: null,
-    job_end_time: null,
-    break_start_time: null,
-    break_end_time: null,
-    use_daily_schedule: false,
-    daily_start_time: null,
-    daily_end_time: null,
-    daily_break_start: null,
-    daily_break_end: null,
-    prompt_1: null,
-    prompt_2: null,
-  })
-
   // One or several job info fields at once. Reads the job through the ref, so two
   // changes made back to back both land.
   const patchJobInfo = (patch: Partial<JobInfo>) => {
@@ -2343,6 +2316,18 @@ export default function FldrDetailPage() {
     })
 
     return groupedByDay
+  }
+
+  const copyItineraryForSlack = async () => {
+    if (!fldr) return
+    const subheading = [fmtDayRange(fldr.date_start, fldr.date_end), fldr.location].filter(Boolean).join(' · ')
+    try {
+      await copyFormatted(slackItinerary(fldr.title, subheading, Object.values(generateItinerary())))
+      toast('Itinerary copied. Paste it into Slack.')
+    } catch (error) {
+      console.error('Failed to copy itinerary:', error)
+      toast("Couldn't copy the itinerary. Please try again.", 'error')
+    }
   }
 
   const addChecklistItem = () => {
@@ -2753,7 +2738,8 @@ export default function FldrDetailPage() {
         hotel_info: fldr.hotel_info ? copy(fldr.hotel_info) : null,
         venue_info: fldr.venue_info ? copy(fldr.venue_info) : null,
         rental_car_info: fldr.rental_car_info ? copy(fldr.rental_car_info) : null,
-        job_info: fldr.job_info ? copy(fldr.job_info) : null,
+        // The copy is a different trip, so it doesn't take the Navan Trip Name with it
+        job_info: fldr.job_info ? { ...copy(fldr.job_info), navan_trip_name: null } : null,
         checklist: fldr.checklist ? copy(fldr.checklist).map((item: ChecklistItem) => ({ ...item, completed: false })) : null,
         products: fldr.products ? copy(fldr.products) : null,
         rides: fldr.rides ? copy(fldr.rides) : null,
@@ -3689,6 +3675,10 @@ export default function FldrDetailPage() {
 
                 return (
                   <div className="space-y-4">
+                    <button type="button" onClick={copyItineraryForSlack} className="btn-secondary min-h-[2.75rem] w-full">
+                      <CopyIcon className="h-4 w-4" />
+                      Copy for Slack
+                    </button>
                     {Object.keys(itinerary).map((day, dayIndex) => (
                       <div key={day} className={dayIndex > 0 ? 'border-t border-line pt-4' : ''}>
                         <div className="text-[15px] font-semibold text-brand-light mb-3">
@@ -3836,6 +3826,13 @@ export default function FldrDetailPage() {
             onDates={updateTravelDates}
             onToggleBooked={toggleTravelBooked}
           />
+          {isJob && (
+            <NavanTripNameRow
+              value={fldr.job_info?.navan_trip_name || ''}
+              onChange={value => updateJobInfo('navan_trip_name', value || null)}
+              onDone={flushPending}
+            />
+          )}
           {fldr.flight_info !== null && (
             <FlightsCard
               segments={flights}

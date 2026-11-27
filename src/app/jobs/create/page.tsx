@@ -16,6 +16,7 @@ export default function CreateFldrPage() {
   const [dateStart, setDateStart] = useState('')
   const [dateEnd, setDateEnd] = useState('')
   const [location, setLocation] = useState('')
+  const [navanName, setNavanName] = useState('')
   const [saving, setSaving] = useState(false)
   // Clients and cities from earlier jobs, offered as you type
   const [suggestions, setSuggestions] = useState<JobSuggestions>(NO_SUGGESTIONS)
@@ -38,6 +39,7 @@ export default function CreateFldrPage() {
       date_start: dateStart,
       date_end: dateEnd && dateEnd !== dateStart ? dateEnd : null,
       location: location.trim() || null,
+      navan_trip_name: navanName.trim() || null,
     }
 
     try {
@@ -142,6 +144,24 @@ export default function CreateFldrPage() {
               placeholder="e.g. Austin, TX"
             />
             <p className="mt-1.5 text-xs leading-relaxed text-white/40">Weather, local time and the map all use this.</p>
+          </div>
+
+          <div>
+            <label htmlFor="navanName" className="label">
+              Navan Trip Name <span className="text-white/35 font-normal">(optional)</span>
+            </label>
+            <input
+              id="navanName"
+              type="text"
+              value={navanName}
+              onChange={e => setNavanName(e.target.value)}
+              className="input"
+              placeholder="e.g. Meta Event Dec 2026"
+              autoComplete="off"
+            />
+            <p className="mt-1.5 text-xs leading-relaxed text-white/40">
+              Use this same Trip Name when you book in Navan. If the event repeats, add the month and year.
+            </p>
           </div>
         </div>
 

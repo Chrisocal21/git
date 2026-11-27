@@ -140,6 +140,49 @@ export function TravelDatesRow({ start, end, flightDates, booked, readyToBook, o
   )
 }
 
+// ── Navan trip name ─────────────────────────────────────────────────────────
+
+/** The Trip Name to use in Navan for this job, one tap to copy while booking */
+export function NavanTripNameRow({ value, onChange, onDone }: { value: string; onChange: (value: string) => void; onDone: () => void }) {
+  const [editing, setEditing] = useState(false)
+
+  const toggle = () => {
+    if (editing) onDone()
+    setEditing(!editing)
+  }
+
+  return (
+    <div className="card shadow-card px-4 py-2">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={toggle} aria-expanded={editing} className="min-h-[2.75rem] min-w-0 flex-1 text-left">
+          <div className="text-[13px] text-white/45">Navan Trip Name</div>
+          <div className={`mt-0.5 break-words text-base ${value ? 'text-white/90' : 'text-brand-light'}`}>{value || 'Add name'}</div>
+        </button>
+        <CopyAction text={value} label="Copy trip name" />
+      </div>
+      {editing && (
+        <div className="pb-2 pt-2">
+          <input
+            type="text"
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            onBlur={onDone}
+            onKeyDown={e => {
+              if (e.key === 'Enter') toggle()
+            }}
+            aria-label="Navan Trip Name"
+            className="input"
+            placeholder="e.g. Meta Event Dec 2026"
+            autoComplete="off"
+            autoFocus
+          />
+          <p className="mt-1.5 text-[13px] leading-relaxed text-white/40">Use this same Trip Name when you book in Navan.</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Flights ─────────────────────────────────────────────────────────────────
 
 interface FlightsCardProps {
